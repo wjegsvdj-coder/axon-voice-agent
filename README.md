@@ -111,3 +111,27 @@ Without it, everything above still works; only open-ended conversation needs the
   The service uses a partial wakelock and restarts with backoff on errors.
 - On-device Kokoro TTS is not bundled (model is ~325 MB + native runtime);
   the app uses the system TTS for instant offline speech. The Python build uses Kokoro.
+
+## Voice (TTS)
+
+Axon speaks with two engines and never goes mute:
+
+| Engine | How | Notes |
+|---|---|---|
+| Gemini TTS | `AXON_TTS=gemini` | natural Hindi, no local model, needs `GEMINI_API_KEY` with quota |
+| Kokoro (local) | `AXON_TTS=kokoro` | free, offline, `af_heart` English / `hf_alpha` Hindi |
+
+Default is `AXON_TTS=auto`: Gemini first, automatic fallback to Kokoro on a missing key or a 429 quota error.
+
+```bash
+export GEMINI_API_KEY=...          # or AXON_GEMINI_KEY
+export AXON_TTS=gemini             # auto | gemini | kokoro
+export AXON_GEMINI_VOICE=Aoede     # Aoede, Kore, Leda, Zephyr, Puck, Charon, Fenrir
+python axon.py --tts gemini
+python tts_gemini.py "रात दो बजे किसी ने मेरा नाम पुकारा।" Aoede   # one-off wav
+```
+
+The provider talks REST directly (`v1beta/models/gemini-omni-flash-preview:generateContent`)
+because the `google-genai` SDK currently sends `speechConfig` to an endpoint that rejects it.
+Audio is cached in `~/.axon/tts_cache` so repeated lines cost nothing.
+

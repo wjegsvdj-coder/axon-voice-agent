@@ -1,6 +1,8 @@
 {
   "brain": "auto",
   "voice": "af_heart",
+  "tts": "auto",
+  "gemini_voice": "Aoede",
   "wake_words": ["hey axon", "hi axon", "hello axon", "morning axon", "ok axon", "axon"],
   "confirm_dangerous": true
 }

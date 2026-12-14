@@ -15,10 +15,30 @@ Run:  python axon.py            voice mode
 import os, sys, re, json, time, argparse, subprocess, tempfile
 import device as D
 
-# ----------------------------- TTS (Kokoro, free) -----------------------------
+# ----------------------------- TTS (Gemini cloud + Kokoro local) -----------------------------
 class Speaker:
-    def __init__(self, voice="af_heart"):
+    """Voice out. Provider order: AXON_TTS=gemini | kokoro | auto (default).
+
+    auto tries Gemini TTS first (natural Hindi, needs GEMINI_API_KEY and quota)
+    and silently falls back to local Kokoro when the key is missing or the quota
+    is exhausted, so Axon never goes mute.
+    """
+
+    def __init__(self, voice="af_heart", provider=None):
         self.voice, self.pipes, self.mode = voice, {}, None
+        self.provider = (provider or os.getenv("AXON_TTS", "auto")).lower()
+        self.gemini = None
+        self.gemini_voice = os.getenv("AXON_GEMINI_VOICE", "Aoede")
+        if self.provider in ("auto", "gemini"):
+            try:
+                from tts_gemini import GeminiTTS
+                g = GeminiTTS(voice=self.gemini_voice)
+                if g.available():
+                    self.gemini = g
+                elif self.provider == "gemini":
+                    print("[tts] Gemini selected but GEMINI_API_KEY is missing")
+            except Exception as e:
+                print("[tts] Gemini provider unavailable:", str(e)[:120])
         try:
             import kokoro  # noqa
             self.mode = "kokoro"
@@ -36,6 +56,21 @@ class Speaker:
     def synth(self, text):
         import numpy as np, soundfile as sf
         path = os.path.join(tempfile.gettempdir(), "axon_speech.wav")
+
+        # cloud voice first (best Hindi), local Kokoro as the safety net
+        if self.gemini is not None and self.provider != "kokoro":
+            try:
+                from tts_gemini import QuotaError
+                out = self.gemini.synth(text)
+                if out:
+                    self.mode = "gemini"
+                    return out
+            except QuotaError as e:
+                print("[tts] Gemini quota exhausted, using local voice:", str(e)[:90])
+                self.gemini = None
+            except Exception as e:
+                print("[tts] Gemini failed, using local voice:", str(e)[:120])
+
         if self.mode == "kokoro":
             from kokoro import KPipeline
             hindi = any('\u0900' <= c <= '\u097F' for c in text)
@@ -310,10 +345,13 @@ def main():
     ap.add_argument("--text", action="store_true")
     ap.add_argument("--say", help="run one command and exit")
     ap.add_argument("--voice", default=os.getenv("AXON_VOICE", "af_heart"))
+    ap.add_argument("--tts", default=os.getenv("AXON_TTS", "auto"),
+                    choices=["auto", "gemini", "kokoro"],
+                    help="voice engine: auto (Gemini then Kokoro), gemini, kokoro")
     ap.add_argument("--brain", default=os.getenv("AXON_BRAIN", "auto"))
     args = ap.parse_args()
 
-    speaker = Speaker(args.voice)
+    speaker = Speaker(args.voice, provider=args.tts)
     router = Router()
     mode, brain = build_brain(args.brain)
     print(f"[axon] brain={mode} tts={speaker.mode} device={'connected' if D.connected() else 'NOT connected'}")
