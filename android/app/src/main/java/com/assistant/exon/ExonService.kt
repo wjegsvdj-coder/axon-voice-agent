@@ -74,7 +74,33 @@ class ExonService : Service() {
         return START_STICKY
     }
 
+    private var advanced: SttEngine? = null
+    private var cloud: SttCloud? = null
+
+    /** stt_engine pref: "system" (default) | "advanced" (SttEngine) | "cloud" (Gemini). */
     private fun initRecognizer() {
+        val engine = getSharedPreferences("exon_prefs", MODE_PRIVATE)
+            .getString("stt_engine", "system") ?: "system"
+        if (engine == "advanced") {
+            advanced = SttEngine(this,
+                onPartial = {},
+                onFinal = { text -> if (text.isNotBlank()) handle(text) },
+                onError = { e -> notify("STT: $e") })
+            advanced?.start()
+            return
+        }
+        if (engine == "cloud") {
+            val key = getSharedPreferences("exon_prefs", MODE_PRIVATE)
+                .getString("gemini_api_key", "").orEmpty()
+            if (key.isNotBlank()) {
+                cloud = SttCloud(this, key,
+                    onText = { text -> if (text.isNotBlank()) handle(text) },
+                    onError = { e -> notify("STT cloud: $e") })
+                cloud?.start()
+                return
+            }
+            notify("Cloud STT needs a Gemini key, using the system recogniser")
+        }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             notify("Speech recognition missing on this device")
             return
@@ -82,8 +108,11 @@ class ExonService : Service() {
         recognizer = SpeechRecognizer.createSpeechRecognizer(this)
         intentProto = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+            val lang = getSharedPreferences("exon_prefs", MODE_PRIVATE)
+                .getString("stt_lang", "hi-IN") ?: "hi-IN"
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200)
         }
@@ -132,6 +161,8 @@ class ExonService : Service() {
 
     private fun startListening() {
         if (paused) return
+        if (advanced != null) { advanced?.start(); return }
+        if (cloud != null) { cloud?.start(); return }
         val now = SystemClock.elapsedRealtime()
         if (now - lastStart < 300) return
         lastStart = now

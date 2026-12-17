@@ -15,6 +15,21 @@ android {
         versionName = "1.0"
     }
 
+    flavorDimensions += "voice"
+    productFlavors {
+        // slim: ~5 MB, listens through the system recogniser or Gemini
+        create("slim") {
+            dimension = "voice"
+            versionNameSuffix = "-slim"
+        }
+        // full: bundles an on-device Hindi STT model in src/full/assets (about 60-90 MB),
+        // so listening works offline. Model is not in git; see README.
+        create("full") {
+            dimension = "voice"
+            versionNameSuffix = "-full"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false

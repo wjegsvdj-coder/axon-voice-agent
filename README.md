@@ -135,3 +135,39 @@ The provider talks REST directly (`v1beta/models/gemini-omni-flash-preview:gener
 because the `google-genai` SDK currently sends `speechConfig` to an endpoint that rejects it.
 Audio is cached in `~/.axon/tts_cache` so repeated lines cost nothing.
 
+## Listening (STT) and app size
+
+Exon used to listen with the Android recogniser in English only, once per wake word.
+It now has three listening engines and the engine is a setting, not a rebuild:
+
+| Engine | How to turn on | Cost | Best for |
+|---|---|---|---|
+| `system` | default | free | quick commands, English or Hindi |
+| `advanced` | `stt_engine=advanced` | free | continuous listening, auto language switch hi-IN <-> en-IN, partial text |
+| `cloud` | `stt_engine=cloud` + `gemini_api_key` | Gemini quota | clean Hindi transcripts, names, numbers, works without Google speech service |
+
+Set them on the device:
+```kotlin
+prefs.edit().putString("stt_engine", "advanced").apply()   // system | advanced | cloud
+prefs.edit().putString("stt_lang", "hi-IN").apply()
+```
+
+### Why the APK is 4-5 MB, and what a "real program" size means
+
+The slim build carries no models: it is Kotlin code plus AndroidX, so it is small because
+it borrows the phone's speech service and the cloud for the heavy work. A 100-150 MB app is
+not automatically better; that size is the price of putting models on the phone:
+
+| Build | Size | What is inside |
+|---|---|---|
+| `slim` | ~5 MB | no models, STT via system or Gemini |
+| `full` | ~60-90 MB | on-device Hindi STT model in `android/app/src/full/assets/`, works offline |
+
+```bash
+gradle assembleSlimDebug     # out: app-slim-debug.apk
+gradle assembleFullDebug     # out: app-full-debug.apk (needs the model file)
+```
+
+The `full` model is not committed (git is for code, not 80 MB binaries). Drop a sherpa-onnx
+or Vosk Hindi model into `android/app/src/full/assets/` before building that flavour, or use
+`slim` and the cloud engine, which gives better Hindi accuracy than any small on-device model.
